@@ -1,8 +1,18 @@
 # ur_robotiq
 
-ROS 2 Jazzy package for a bimanual setup with two UR3 manipulators and Robotiq 2F-85 grippers.
+ROS 2 Humble package for a bimanual setup with two UR3 manipulators and Robotiq 2F-85 grippers, teleoperated with GELLO.
 
-### Minimal reproducible deployment
+<table>
+<tr>
+<td align="center">
+  <img src="teaser.gif" alt="GELLO teleop teaser" width="480">
+</td>
+</tr>
+</table>
+
+> **This project powered** ⚡ [UPenn Chem Robotics](https://upenn-chem-robotics.github.io/) — more info on [robot integration](https://upenn-chem-robotics.github.io/lerobot_ros2/latest/robot-integration/)
+
+## Minimal reproducible deployment
 
 ```bash
 # start deployment in the backgound
@@ -18,6 +28,29 @@ docker exec -it ur_robotiq bash -c 'source /opt/ros/humble/ur_robotiq/setup.bash
 docker exec -it ur_robotiq bash -c 'source /opt/ros/humble/ur_robotiq/setup.bash; ros2 launch ur_robotiq control_bimanual_ur3_robotiq.launch.py -s
 ```
 
+## Setup the UR Teach Pendant
+
+Three steps are required to prepare the UR robots to work seamlessly with this package, most of which are well documented from several sources.
+
+  1. [External Control](https://docs.universal-robots.com/Universal_Robots_ROS2_Documentation/doc/ur_client_library/doc/setup/robot_setup.html)
+  2. [Networking](https://docs.universal-robots.com/Universal_Robots_ROS2_Documentation/doc/ur_client_library/doc/setup/network_setup.html) 
+  3. [Tool Communication](https://github.com/UniversalRobots/Universal_Robots_ToolComm_Forwarder_URCap)
+
+> [!CAUTION]
+> In the `External Control` options, confirm that the custom port differs between the two robots.
+
+Since two robots are used with two Robotiq Grippers, you'll need a little more effort on the third step. Once the `ToolComm Forwarder` is installed, choose one robot and connect from your pc through [Shell Access](https://docs.universal-robots.com/tutorials/urscript-tutorials/ssh.html).
+
+```bash
+# You can use this command to check that socat is running on TCP port 54321
+top -c
+
+# Once connected to a robot shell session we need to manually edit the ToolComm Forwarder
+nano /ursim/GUI/felix-cache/bundle185/data/com/fzi/rs485/impl/daemon/daemon-rs485.py
+```
+
+This will open a terminal-based text editor where you need to change socat TCP port 54321 to 54322. Use arrows to move the cursor and `ctrl + s` to save. Then `ctrl + x`. Reboot the robot and then check again with `top -c` which TCP port is now used.
+
 ## What this package provides
 
 - Combined bimanual URDF/Xacro model (`urdf/ur_robotiq.urdf`)
@@ -26,18 +59,14 @@ docker exec -it ur_robotiq bash -c 'source /opt/ros/humble/ur_robotiq/setup.bash
 - Launch files to:
   - visualize the bimanual robot
   - control the bimanual system
-  - calibrate camera-to-base transforms
   - extract left/right UR calibration files
 
 ## Dependencies
 
-This package relies on:
+Non-apt dependencies:
 
-- `ur_description`
-- `ur_robot_driver`
-- `ur_calibration`
-- `robotiq_description`
-- Standard ROS 2 launch and control packages listed in `package.xml`
+- [ros2_robotiq_gripper](https://github.com/penzottimattia/ros2_robotiq_gripper)
+- [serial](https://github.com/penzottimattia/serial)
 
 ## Quick start
 
@@ -92,7 +121,7 @@ Important parameters:
 - `skip_if_program_running` (default: `true`)
 - `wait_for_service_timeout`, `service_call_timeout`
 
-### GELLO control mode switching (SetParameters)
+#### GELLO control mode switching (SetParameters)
 
 The GELLO offset node now uses ROS2 parameter updates (service type `rcl_interfaces/srv/SetParameters`) to switch runtime control mode through parameter `control_mode`.
 
@@ -160,11 +189,9 @@ Useful launch arguments:
 - `run_left:=true|false`
 - `run_right:=true|false`
 
-### 4) Calibrate camera to base
+## Also available: RGBD camera-to-base calibration
 
-Use the `hand_eye_calibration` node to estimate a camera-to-base transform from a known probe frame and an object pose stream in the camera frame.
-
-Example for the left robot:
+The `hand_eye_calibration` node estimates a camera-to-base transform from a known probe frame and an object pose stream in the camera frame.
 
 ```bash
 ros2 run ur_robotiq hand_eye_calibration --ros-args \
@@ -175,22 +202,9 @@ ros2 run ur_robotiq hand_eye_calibration --ros-args \
   -p output_file:=/ws/src/ur_robotiq/config/camera_to_left_base.yaml
 ```
 
-Example for the right robot:
+The node subscribes to `pose_topic` (default `/object_pose`). For generating the object pose stream from an RGBD camera, this package can be used: [ObjectTracking](https://github.com/penzottimattia/ObjectTracking).
 
-```bash
-ros2 run ur_robotiq hand_eye_calibration --ros-args \
-  -p probe_frame:=right_probe_link \
-  -p base_frame:=right_base_link \
-  -p camera_frame:=camera_color_optical_frame \
-  -p pose_topic:=/object_pose \
-  -p output_file:=/ws/src/ur_robotiq/config/camera_to_right_base.yaml
-```
-
-The node subscribes to `pose_topic` (default `/object_pose`), averages `samples` pose observations, writes the resulting transform to `output_file`, and also publishes it as a static transform.
-
-The saved YAML uses the `camera_to_base` format and is consumed by `static_tf_broadcaster` from `config/camera_to_base.yaml`.
-
-If you have both left and right camera calibrations, you can derive the relative base transform with:
+The saved YAML uses the `camera_to_base` format and is consumed by `static_tf_broadcaster` from `config/camera_to_base.yaml`. With both left and right calibrations, the relative base transform can be derived with:
 
 ```bash
 python3 scripts/compute_right_in_left.py \
@@ -198,82 +212,3 @@ python3 scripts/compute_right_in_left.py \
   --right config/camera_to_right_base.yaml \
   --output config/left_in_right.yaml
 ```
-
-### 5) Export single-unit URDF + meshes (for USD prep)
-
-Use the unit xacro directly and generate one calibrated URDF per calibration file:
-
-```bash
-ros2 run ur_robotiq export_unit_assets \
-  --input-xacro /ws/src/ur_robotiq/urdf/ur3_robotiq_unit.urdf.xacro \
-  --output-dir /tmp/ur3_unit_export \
-  --output-urdf-name unit.urdf \
-  --xacro-args ur_type:=ur3 \
-  --calibration-files \
-    /ws/src/ur_robotiq/config/left_ur_calibration.yaml \
-    /ws/src/ur_robotiq/config/right_ur_calibration.yaml \
-  --overwrite
-```
-
-Output layout:
-
-- `/tmp/ur3_unit_export/unit_left_ur_calibration.urdf`
-- `/tmp/ur3_unit_export/unit_right_ur_calibration.urdf`
-- `/tmp/ur3_unit_export/meshes/...` (copied visual/collision assets)
-
-Notes:
-
-- `--calibration-files` is applied via xacro argument `kinematics_parameters_file` by default.
-- Use `--kinematics-arg-name` if your xacro expects a different argument name.
-- `--xacro-args` accepts additional xacro assignments in `name:=value` format.
-
-Legacy path (already expanded URDF, no per-calibration xacro generation):
-
-```bash
-ros2 run ur_robotiq export_unit_assets \
-  --input-urdf /tmp/ur3_robotiq_unit_expanded.urdf \
-  --output-dir /tmp/ur3_unit_export \
-  --output-urdf-name unit.urdf \
-  --overwrite
-```
-
-Launch wrapper (left/right calibration in one command):
-
-```bash
-ros2 launch ur_robotiq export_unit_assets.launch.py \
-  run_left:=true \
-  run_right:=true \
-  output_dir:=/tmp/ur3_unit_export
-```
-
-## Notes
-
-- `mode:=full_mock` is the default and is useful for bring-up without real hardware.
-- For real robots, set valid robot IP addresses and verify network reachability.
-
-## License
-
-This project is licensed under the Apache License 2.0. See `LICENSE` for details.
-
-# Setup the UR Teach Pendant
-
-Three steps are required to prepare the UR robots to work seamlessly with this package, most of which are well documented from several sources.
-
-  1. [External Control](https://docs.universal-robots.com/Universal_Robots_ROS2_Documentation/doc/ur_client_library/doc/setup/robot_setup.html)
-  2. [Networking](https://docs.universal-robots.com/Universal_Robots_ROS2_Documentation/doc/ur_client_library/doc/setup/network_setup.html) 
-  3. [Tool Communication](https://github.com/UniversalRobots/Universal_Robots_ToolComm_Forwarder_URCap)
-
-> [!CAUTION]
-> In the `External Control` options, confirm that the custom port differs between the two robots.
-
-Since two robots are used with two Robotiq Grippers, you'll need a little more effort on the third step. Once the `ToolComm Forwarder` is installed, choose one robot and connect from your pc through [Shell Access](https://docs.universal-robots.com/tutorials/urscript-tutorials/ssh.html).
-
-```bash
-# You can use this command to check that socat is running on TCP port 54321
-top -c
-
-# Once connected to a robot shell session we need to manually edit the ToolComm Forwarder
-nano /ursim/GUI/felix-cache/bundle185/data/com/fzi/rs485/impl/daemon/daemon-rs485.py
-```
-
-This will open a terminal-based text editor where you need to change socat TCP port 54321 to 54322. Use arrows to move the cursor and `ctrl + s` to save. Then `ctrl + x`. Reboot the robot and then check again with `top -c` which TCP port is now used.
