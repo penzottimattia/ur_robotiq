@@ -2,13 +2,7 @@
 
 ROS 2 Humble package for a bimanual setup with two UR3 manipulators and Robotiq 2F-85 grippers, teleoperated with GELLO.
 
-<table>
-<tr>
-<td align="center">
-  <img src="teaser.gif" alt="GELLO teleop teaser" width="480">
-</td>
-</tr>
-</table>
+<p align="center"><img src="teaser.gif" alt="GELLO teleop teaser" width="640"></p>
 
 > **This project powered** ⚡ [UPenn Chem Robotics](https://upenn-chem-robotics.github.io/) — more info on [robot integration](https://upenn-chem-robotics.github.io/lerobot_ros2/latest/robot-integration/)
 
